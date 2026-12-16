@@ -92,11 +92,11 @@ def transaction_history(
         FROM kloter_penggilingan m
         UNION ALL
         SELECT 'hasil_produksi',h.id,h.tanggal_produksi,
-          'Hasil beras dari kloter #'||h.kloter_penggilingan_id::text,h.berat_beras,NULL::numeric
+          'Hasil PK dari kloter #'||h.kloter_penggilingan_id::text,h.berat_pk AS berat_pk,NULL::numeric
         FROM hasil_produksi h
         UNION ALL
         SELECT 'penjualan',j.id,j.tanggal,COALESCE(f.nama,'Penjualan'),
-          j.berat_beras,j.total_penjualan
+          j.berat_pk AS berat_pk,j.total_penjualan
         FROM penjualan j LEFT JOIN pabrik f ON f.id=j.pabrik_id
         UNION ALL
         SELECT 'biaya',b.id,b.tanggal,b.jenis_biaya||CASE WHEN b.keterangan='' THEN '' ELSE ' · '||b.keterangan END,
@@ -172,19 +172,19 @@ def purchase_note(item_id:int, _:dict=Depends(get_current_user),db:Session=Depen
 
 def _sale_document(item_id:int,kind:str,db:Session):
     sale=db.execute(text("""
-      SELECT j.id,j.tanggal,j.berat_beras,j.harga_per_kg,j.total_penjualan,f.nama
+      SELECT j.id,j.tanggal,j.berat_pk AS berat_pk,j.harga_per_kg,j.total_penjualan,f.nama
       FROM penjualan j JOIN pabrik f ON f.id=j.pabrik_id WHERE j.id=:id
     """),{"id":item_id}).mappings().first()
     if not sale:_raise(404,"Penjualan tidak ditemukan","NOT_FOUND",None)
     if kind=="invoice":
         lines=["UD UNTUNG LESTARI - INVOICE",f"Nomor: {sale['id']} | Tanggal: {sale['tanggal']}",
-          f"Pelanggan: {sale['nama']}",f"Beras: {_num(sale['berat_beras']):,.2f} kg",
+          f"Pelanggan: {sale['nama']}",f"Padi pecah kulit (PK): {_num(sale['berat_pk']):,.2f} kg",
           f"Harga per kg: Rp{_num(sale['harga_per_kg']):,.0f}",
           f"Total: Rp{_num(sale['total_penjualan']):,.0f}"]
         filename=f"invoice-penjualan-{item_id}.pdf"
     else:
         lines=["UD UNTUNG LESTARI - SURAT JALAN",f"Nomor: {sale['id']} | Tanggal: {sale['tanggal']}",
-          f"Penerima: {sale['nama']}",f"Barang: Beras",f"Jumlah: {_num(sale['berat_beras']):,.2f} kg",
+          f"Penerima: {sale['nama']}",f"Barang: Padi pecah kulit (PK)",f"Jumlah: {_num(sale['berat_pk']):,.2f} kg",
           "Tanda tangan penerima: __________________"]
         filename=f"surat-jalan-{item_id}.pdf"
     return _pdf_response(lines,filename)

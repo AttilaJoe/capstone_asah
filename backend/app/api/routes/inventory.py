@@ -30,8 +30,8 @@ def _rows(db: Session, sql: str, params: dict | None = None):
 
 
 def _stock(db: Session) -> float:
-    produced = db.execute(text("SELECT COALESCE(SUM(berat_beras),0) FROM hasil_produksi")).scalar_one()
-    sold = db.execute(text("SELECT COALESCE(SUM(berat_beras),0) FROM penjualan")).scalar_one()
+    produced = db.execute(text("SELECT COALESCE(SUM(berat_pk),0) FROM hasil_produksi")).scalar_one()
+    sold = db.execute(text("SELECT COALESCE(SUM(berat_pk),0) FROM penjualan")).scalar_one()
     return _num(produced) - _num(sold)
 
 
@@ -63,49 +63,49 @@ def _refresh_lot_status(db: Session, lot_ids: list[int]):
 class ProductionBody(BaseModel):
     kloter_penggilingan_id: int
     tanggal_produksi: date
-    berat_beras: float = Field(gt=0)
+    berat_pk: float = Field(gt=0)
     catatan: str = ""
 
 
 class SaleBody(BaseModel):
     tanggal: date
     pabrik_id: int
-    berat_beras: float = Field(gt=0)
+    berat_pk: float = Field(gt=0)
     harga_per_kg: float = Field(gt=0)
     catatan: str = ""
 
 
 def _production(db: Session, item_id: int):
     row = _one(db, """
-      SELECT id,kloter_penggilingan_id,tanggal_produksi,berat_beras,catatan
+      SELECT id,kloter_penggilingan_id,tanggal_produksi,berat_pk AS berat_pk,catatan
       FROM hasil_produksi WHERE id=:id
     """, {"id": item_id})
     if row:
         for key in ("id", "kloter_penggilingan_id"): row[key] = int(row[key])
-        row["berat_beras"] = _num(row["berat_beras"])
+        row["berat_pk"] = _num(row["berat_pk"])
     return row
 
 
 def _sale(db: Session, item_id: int):
     row = _one(db, """
-      SELECT id,tanggal,pabrik_id,berat_beras,harga_per_kg,total_penjualan,catatan
+      SELECT id,tanggal,pabrik_id,berat_pk AS berat_pk,harga_per_kg,total_penjualan,catatan
       FROM penjualan WHERE id=:id
     """, {"id": item_id})
     if row:
         row["id"] = int(row["id"]); row["pabrik_id"] = int(row["pabrik_id"])
-        for key in ("berat_beras","harga_per_kg","total_penjualan"): row[key] = _num(row[key])
+        for key in ("berat_pk","harga_per_kg","total_penjualan"): row[key] = _num(row[key])
     return row
 
 
 @router.get("/hasil-produksi")
 def list_production(_: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = _rows(db, """
-      SELECT id,kloter_penggilingan_id,tanggal_produksi,berat_beras,catatan
+      SELECT id,kloter_penggilingan_id,tanggal_produksi,berat_pk AS berat_pk,catatan
       FROM hasil_produksi ORDER BY tanggal_produksi DESC,id DESC
     """)
     for row in rows:
         row["id"] = int(row["id"]); row["kloter_penggilingan_id"] = int(row["kloter_penggilingan_id"])
-        row["berat_beras"] = _num(row["berat_beras"])
+        row["berat_pk"] = _num(row["berat_pk"])
     return success("Data hasil produksi berhasil diambil", rows)
 
 
@@ -131,22 +131,22 @@ def create_production(body: ProductionBody, user: dict = Depends(get_current_use
             issues.append({"field":"tanggal_produksi","message":"Tanggal tidak boleh sebelum penggilingan dimulai"})
         if body.tanggal_produksi > date.today():
             issues.append({"field":"tanggal_produksi","message":"Tanggal tidak boleh di masa depan"})
-        if body.berat_beras > _num(batch["total_berat_gabah"]):
-            issues.append({"field":"berat_beras","message":"Berat beras tidak boleh melebihi berat gabah yang digiling"})
+        if body.berat_pk > _num(batch["total_berat_gabah"]):
+            issues.append({"field":"berat_pk","message":"Berat PK tidak boleh melebihi berat gabah yang digiling"})
         if issues: _raise(422,"Data tidak valid","VALIDATION_ERROR",issues)
         row = _one(db, """
-          INSERT INTO hasil_produksi (kloter_penggilingan_id,tanggal_produksi,berat_beras,catatan,created_by)
+          INSERT INTO hasil_produksi (kloter_penggilingan_id,tanggal_produksi,berat_pk,catatan,created_by)
           VALUES (:batch_id,:tanggal,:weight,:catatan,:user_id)
           RETURNING id
         """, {"batch_id":body.kloter_penggilingan_id,"tanggal":body.tanggal_produksi,
-              "weight":body.berat_beras,"catatan":body.catatan,"user_id":int(user["id"])})
+              "weight":body.berat_pk,"catatan":body.catatan,"user_id":int(user["id"])})
         production_id=int(row["id"])
         db.execute(text("UPDATE kloter_penggilingan SET status='selesai',updated_at=now() WHERE id=:id"),
                    {"id":body.kloter_penggilingan_id})
         db.execute(text("""
           INSERT INTO mutasi_stok(jenis_mutasi,sumber,referensi_id,jumlah,tanggal)
           VALUES('masuk','hasil_produksi',:ref,:jumlah,:tanggal)
-        """), {"ref":production_id,"jumlah":body.berat_beras,"tanggal":body.tanggal_produksi})
+        """), {"ref":production_id,"jumlah":body.berat_pk,"tanggal":body.tanggal_produksi})
         batch_lots=_rows(db,"SELECT lot_id FROM kloter_penggilingan_lots WHERE kloter_penggilingan_id=:id",
                          {"id":body.kloter_penggilingan_id})
         _refresh_lot_status(db,[int(x["lot_id"]) for x in batch_lots])
@@ -154,7 +154,7 @@ def create_production(body: ProductionBody, user: dict = Depends(get_current_use
     except Exception:
         db.rollback(); raise
     result=_production(db,production_id)
-    result["stok_bertambah"]=result["berat_beras"]
+    result["stok_bertambah"]=result["berat_pk"]
     return success("Hasil produksi berhasil dicatat",result)
 
 
@@ -171,19 +171,19 @@ def update_production(item_id:int,body:ProductionBody, _:dict=Depends(get_curren
         issues=[]
         if body.tanggal_produksi < batch["tanggal_mulai"]: issues.append({"field":"tanggal_produksi","message":"Tanggal tidak boleh sebelum penggilingan dimulai"})
         if body.tanggal_produksi > date.today(): issues.append({"field":"tanggal_produksi","message":"Tanggal tidak boleh di masa depan"})
-        if body.berat_beras > _num(batch["total_berat_gabah"]): issues.append({"field":"berat_beras","message":"Berat beras tidak boleh melebihi berat gabah yang digiling"})
+        if body.berat_pk > _num(batch["total_berat_gabah"]): issues.append({"field":"berat_pk","message":"Berat PK tidak boleh melebihi berat gabah yang digiling"})
         if issues:_raise(422,"Data tidak valid","VALIDATION_ERROR",issues)
-        available=_stock(db)+_num(old["berat_beras"])
-        if body.berat_beras>available:
-            _raise(409,"Stok beras tidak mencukupi","INSUFFICIENT_STOCK",{"requested":body.berat_beras,"available":available})
+        available=_stock(db)+_num(old["berat_pk"])
+        if body.berat_pk>available:
+            _raise(409,"Stok PK tidak mencukupi","INSUFFICIENT_STOCK",{"requested":body.berat_pk,"available":available})
         db.execute(text("""
-          UPDATE hasil_produksi SET tanggal_produksi=:tanggal,berat_beras=:weight,catatan=:catatan,updated_at=now()
+          UPDATE hasil_produksi SET tanggal_produksi=:tanggal,berat_pk=:weight,catatan=:catatan,updated_at=now()
           WHERE id=:id
-        """),{"id":item_id,"tanggal":body.tanggal_produksi,"weight":body.berat_beras,"catatan":body.catatan})
+        """),{"id":item_id,"tanggal":body.tanggal_produksi,"weight":body.berat_pk,"catatan":body.catatan})
         db.execute(text("""
           UPDATE mutasi_stok SET jumlah=:weight,tanggal=:tanggal
           WHERE sumber='hasil_produksi' AND referensi_id=:id
-        """),{"id":item_id,"weight":body.berat_beras,"tanggal":body.tanggal_produksi})
+        """),{"id":item_id,"weight":body.berat_pk,"tanggal":body.tanggal_produksi})
         db.commit()
     except Exception:
         db.rollback();raise
@@ -196,8 +196,8 @@ def delete_production(item_id:int, _:dict=Depends(get_current_user),db:Session=D
         _lock_stock(db)
         old=_one(db,"SELECT * FROM hasil_produksi WHERE id=:id FOR UPDATE",{"id":item_id})
         if not old:_raise(404,"Hasil produksi tidak ditemukan","NOT_FOUND",None)
-        if _stock(db)-_num(old["berat_beras"]) < 0:
-            _raise(409,"Hasil produksi tidak dapat dihapus karena sebagian beras sudah terjual","CONFLICT",None)
+        if _stock(db)-_num(old["berat_pk"]) < 0:
+            _raise(409,"Hasil produksi tidak dapat dihapus karena sebagian PK sudah terjual","CONFLICT",None)
         batch_id=int(old["kloter_penggilingan_id"])
         lot_rows=_rows(db,"SELECT lot_id FROM kloter_penggilingan_lots WHERE kloter_penggilingan_id=:id",{"id":batch_id})
         db.execute(text("DELETE FROM mutasi_stok WHERE sumber='hasil_produksi' AND referensi_id=:id"),{"id":item_id})
@@ -212,7 +212,7 @@ def delete_production(item_id:int, _:dict=Depends(get_current_user),db:Session=D
 
 @router.get("/stok")
 def get_stock(_:dict=Depends(get_current_user),db:Session=Depends(get_db)):
-    return success("Data stok berhasil diambil",{"produk":"Beras","satuan":"kg","stok_tersedia":_stock(db)})
+    return success("Data stok berhasil diambil",{"produk":"Padi Pecah Kulit (PK)","satuan":"kg","stok_tersedia":_stock(db)})
 
 
 @router.get("/stok/mutasi")
@@ -229,12 +229,12 @@ def list_stock_movements(_:dict=Depends(get_current_user),db:Session=Depends(get
 @router.get("/penjualan")
 def list_sales(_:dict=Depends(get_current_user),db:Session=Depends(get_db)):
     rows=_rows(db,"""
-      SELECT id,tanggal,pabrik_id,berat_beras,harga_per_kg,total_penjualan
+      SELECT id,tanggal,pabrik_id,berat_pk AS berat_pk,harga_per_kg,total_penjualan
       FROM penjualan ORDER BY tanggal DESC,id DESC
     """)
     for row in rows:
         row["id"]=int(row["id"]);row["pabrik_id"]=int(row["pabrik_id"])
-        for key in ("berat_beras","harga_per_kg","total_penjualan"):row[key]=_num(row[key])
+        for key in ("berat_pk","harga_per_kg","total_penjualan"):row[key]=_num(row[key])
     return success("Data penjualan berhasil diambil",rows)
 
 
@@ -253,19 +253,19 @@ def create_sale(body:SaleBody,user:dict=Depends(get_current_user),db:Session=Dep
         if not _one(db,"SELECT id FROM pabrik WHERE id=:id",{"id":body.pabrik_id}):
             _raise(422,"Data tidak valid","VALIDATION_ERROR",[{"field":"pabrik_id","message":"Pabrik tidak ditemukan"}])
         available=_stock(db)
-        if body.berat_beras>available:
-            _raise(409,"Stok beras tidak mencukupi","INSUFFICIENT_STOCK",{"requested":body.berat_beras,"available":available})
-        total=body.berat_beras*body.harga_per_kg
+        if body.berat_pk>available:
+            _raise(409,"Stok PK tidak mencukupi","INSUFFICIENT_STOCK",{"requested":body.berat_pk,"available":available})
+        total=body.berat_pk*body.harga_per_kg
         row=_one(db,"""
-          INSERT INTO penjualan(tanggal,pabrik_id,berat_beras,harga_per_kg,total_penjualan,catatan,created_by)
+          INSERT INTO penjualan(tanggal,pabrik_id,berat_pk,harga_per_kg,total_penjualan,catatan,created_by)
           VALUES(:tanggal,:pabrik,:weight,:price,:total,:catatan,:user_id) RETURNING id
-        """,{"tanggal":body.tanggal,"pabrik":body.pabrik_id,"weight":body.berat_beras,"price":body.harga_per_kg,
+        """,{"tanggal":body.tanggal,"pabrik":body.pabrik_id,"weight":body.berat_pk,"price":body.harga_per_kg,
              "total":total,"catatan":body.catatan,"user_id":int(user["id"])})
         sale_id=int(row["id"])
         db.execute(text("""
           INSERT INTO mutasi_stok(jenis_mutasi,sumber,referensi_id,jumlah,tanggal)
           VALUES('keluar','penjualan',:ref,:jumlah,:tanggal)
-        """),{"ref":sale_id,"jumlah":body.berat_beras,"tanggal":body.tanggal})
+        """),{"ref":sale_id,"jumlah":body.berat_pk,"tanggal":body.tanggal})
         db.commit()
     except Exception:
         db.rollback();raise
@@ -283,18 +283,18 @@ def update_sale(item_id:int,body:SaleBody, _:dict=Depends(get_current_user),db:S
         if body.tanggal>date.today():_raise(422,"Data tidak valid","VALIDATION_ERROR",[{"field":"tanggal","message":"Tanggal tidak boleh di masa depan"}])
         if not _one(db,"SELECT id FROM pabrik WHERE id=:id",{"id":body.pabrik_id}):
             _raise(422,"Data tidak valid","VALIDATION_ERROR",[{"field":"pabrik_id","message":"Pabrik tidak ditemukan"}])
-        available=_stock(db)+_num(old["berat_beras"])
-        if body.berat_beras>available:
-            _raise(409,"Stok beras tidak mencukupi","INSUFFICIENT_STOCK",{"requested":body.berat_beras,"available":available})
+        available=_stock(db)+_num(old["berat_pk"])
+        if body.berat_pk>available:
+            _raise(409,"Stok PK tidak mencukupi","INSUFFICIENT_STOCK",{"requested":body.berat_pk,"available":available})
         db.execute(text("""
-          UPDATE penjualan SET tanggal=:tanggal,pabrik_id=:pabrik,berat_beras=:weight,harga_per_kg=:price,
+          UPDATE penjualan SET tanggal=:tanggal,pabrik_id=:pabrik,berat_pk=:weight,harga_per_kg=:price,
             total_penjualan=:total,catatan=:catatan,updated_at=now() WHERE id=:id
-        """),{"id":item_id,"tanggal":body.tanggal,"pabrik":body.pabrik_id,"weight":body.berat_beras,
-             "price":body.harga_per_kg,"total":body.berat_beras*body.harga_per_kg,"catatan":body.catatan})
+        """),{"id":item_id,"tanggal":body.tanggal,"pabrik":body.pabrik_id,"weight":body.berat_pk,
+             "price":body.harga_per_kg,"total":body.berat_pk*body.harga_per_kg,"catatan":body.catatan})
         db.execute(text("""
           UPDATE mutasi_stok SET jumlah=:weight,tanggal=:tanggal
           WHERE sumber='penjualan' AND referensi_id=:id
-        """),{"id":item_id,"weight":body.berat_beras,"tanggal":body.tanggal})
+        """),{"id":item_id,"weight":body.berat_pk,"tanggal":body.tanggal})
         db.commit()
     except Exception:
         db.rollback();raise
@@ -322,7 +322,7 @@ def dashboard(tanggal_mulai:date|None=None,tanggal_akhir:date|None=None,
     where="(:mulai IS NULL OR tanggal >= :mulai) AND (:akhir IS NULL OR tanggal <= :akhir)"
     purchase=_num(db.execute(text(f"SELECT COALESCE(SUM(total_berat_gabah),0) FROM pembelian WHERE {where}"),params).scalar_one())
     production=_num(db.execute(text("""
-      SELECT COALESCE(SUM(berat_beras),0) FROM hasil_produksi
+      SELECT COALESCE(SUM(berat_pk),0) FROM hasil_produksi
       WHERE (:mulai IS NULL OR tanggal_produksi>=:mulai) AND (:akhir IS NULL OR tanggal_produksi<=:akhir)
     """),params).scalar_one())
     sales=_num(db.execute(text(f"SELECT COALESCE(SUM(total_penjualan),0) FROM penjualan WHERE {where}"),params).scalar_one())
@@ -333,8 +333,8 @@ def dashboard(tanggal_mulai:date|None=None,tanggal_akhir:date|None=None,
     """)).scalar_one())
     return success("Dashboard berhasil diambil",{
       "total_pembelian_gabah":purchase,
-      "total_hasil_beras":production,
-      "stok_beras":_stock(db),
+      "total_hasil_pk":production,
+      "stok_pk":_stock(db),
       "total_penjualan":sales,
       "jumlah_lot_aktif":active_lots,
       "jumlah_kloter_berlangsung":active_batches,

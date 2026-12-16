@@ -26,14 +26,14 @@ def main():
 
     with SessionLocal.begin() as db:
         exists = db.execute(
-            text("SELECT 1 FROM users WHERE username=:username"),
+            text("SELECT 1 FROM app.users WHERE username=:username"),
             {"username": args.username.strip()},
         ).first()
         if exists:
             raise SystemExit("Username sudah digunakan.")
         db.execute(
             text("""
-                INSERT INTO users (username, password_hash, full_name, is_active)
+                INSERT INTO app.users (username, password_hash, full_name, is_active)
                 VALUES (:username, :password_hash, :full_name, true)
             """),
             {

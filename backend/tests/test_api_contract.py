@@ -81,6 +81,13 @@ class ApiContractTests(unittest.TestCase):
                 f"Missing HTTP methods for {path}",
             )
 
+    def test_product_weight_fields_use_pk_naming(self):
+        schemas = self.client.get("/openapi.json").json()["components"]["schemas"]
+        for schema_name in ("ProductionBody", "SaleBody"):
+            properties = schemas[schema_name]["properties"]
+            self.assertIn("berat_pk", properties)
+            self.assertNotIn("berat_beras", properties)
+
     def test_health_reports_database_connection(self):
         with patch("app.main.check_database", return_value=True):
             response = self.client.get("/health")

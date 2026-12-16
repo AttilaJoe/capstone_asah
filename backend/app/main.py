@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,6 +10,8 @@ from app.api.routes import ai, auth, inventory, master, misc, transactions
 from app.core.config import settings
 from app.core.database import check_database
 from app.core.responses import error, success
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title=settings.app_name,
@@ -47,8 +51,13 @@ async def validation_exception_handler(_: Request, exc: RequestValidationError):
 
 
 @app.exception_handler(SQLAlchemyError)
-async def database_exception_handler(_: Request, exc: SQLAlchemyError):
-    # Detail SQL tidak dikirim ke klien agar kredensial/struktur database tidak bocor.
+async def database_exception_handler(request: Request, exc: SQLAlchemyError):
+    # Detail lengkap hanya dicatat di log server; jangan kirim SQL/kredensial ke klien.
+    logger.exception(
+        "Database error while handling %s %s",
+        request.method,
+        request.url.path,
+    )
     return JSONResponse(
         status_code=500,
         content=error("Terjadi kesalahan pada database.", "DATABASE_ERROR", None),
@@ -56,7 +65,12 @@ async def database_exception_handler(_: Request, exc: SQLAlchemyError):
 
 
 @app.exception_handler(Exception)
-async def unhandled_exception_handler(_: Request, exc: Exception):
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception(
+        "Unhandled server error while handling %s %s",
+        request.method,
+        request.url.path,
+    )
     return JSONResponse(
         status_code=500,
         content=error("Terjadi kesalahan pada server.", "INTERNAL_SERVER_ERROR", None),

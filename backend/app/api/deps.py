@@ -30,6 +30,19 @@ def get_current_user(
             detail=error("Token tidak valid atau sudah kedaluwarsa.", "UNAUTHORIZED", None),
         )
 
+    # TEMPORARY DIAGNOSTIC: inspect the exact DB connection used for auth.
+    db_state = db.execute(
+        text("""
+            SELECT
+                pg_backend_pid() AS backend_pid,
+                current_setting('search_path') AS search_path,
+                current_schemas(true) AS current_schemas,
+                to_regclass('users')::text AS users_table,
+                to_regclass('app.users')::text AS app_users_table
+        """)
+    ).mappings().one()
+    print(f"[AUTH DB DIAGNOSTIC] {dict(db_state)}", flush=True)
+
     user = db.execute(
         text("SELECT id, username, full_name, is_active FROM users WHERE id = :id"),
         {"id": user_id},
