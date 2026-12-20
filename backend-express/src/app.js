@@ -6,6 +6,7 @@ import { checkDatabase } from "./db.js";
 import { success, error } from "./responses.js";
 import authRouter from "./routes/auth.js";
 import masterRouter from "./routes/master.js";
+import aiRouter from "./routes/ai.js";
 
 export const app = express();
 app.disable("x-powered-by");
@@ -33,6 +34,7 @@ app.get("/health", async (_req, res) => {
 
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1", masterRouter);
+app.use("/api/v1/ai", aiRouter);
 
 app.use((req, res) => res.status(404).json(error("Endpoint tidak ditemukan.", "NOT_FOUND")));
 
