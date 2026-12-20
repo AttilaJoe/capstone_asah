@@ -1,0 +1,38 @@
+name: Express backend migration checks
+
+on:
+  push:
+    branches: [migration/express-backend]
+    paths:
+      - "backend-express/**"
+      - ".github/workflows/express-backend-check.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend-express/**"
+      - ".github/workflows/express-backend-check.yml"
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend-express/package-lock.json
+      - name: Install dependencies
+        working-directory: backend-express
+        run: npm install --package-lock-only && npm ci
+      - name: Check JavaScript syntax
+        working-directory: backend-express
+        run: npm run check
+      - name: Run smoke tests
+        working-directory: backend-express
+        env:
+          DATABASE_URL: postgresql://test:test@127.0.0.1:5432/test_db
+          JWT_SECRET: test-only-secret-that-is-long-enough-for-hs256
+        run: npm test
