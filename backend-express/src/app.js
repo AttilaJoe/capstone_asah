@@ -8,6 +8,7 @@ import authRouter from "./routes/auth.js";
 import masterRouter from "./routes/master.js";
 import aiRouter from "./routes/ai.js";
 import inventoryRouter from "./routes/inventory.js";
+import transactionsRouter from "./routes/transactions.js";
 
 export const app = express();
 app.disable("x-powered-by");
@@ -37,6 +38,7 @@ app.use("/api/v1/auth", authRouter);
 app.use("/api/v1", masterRouter);
 app.use("/api/v1/ai", aiRouter);
 app.use("/api/v1", inventoryRouter);
+app.use("/api/v1", transactionsRouter);
 
 app.use((req, res) => res.status(404).json(error("Endpoint tidak ditemukan.", "NOT_FOUND")));
 
