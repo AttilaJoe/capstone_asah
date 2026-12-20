@@ -5,7 +5,7 @@ import { config } from "./config.js";
 import { checkDatabase } from "./db.js";
 import { success, error } from "./responses.js";
 import authRouter from "./routes/auth.js";
-import { requireAuth } from "./middleware/auth.js";
+import masterRouter from "./routes/master.js";
 
 export const app = express();
 app.disable("x-powered-by");
@@ -32,11 +32,7 @@ app.get("/health", async (_req, res) => {
 });
 
 app.use("/api/v1/auth", authRouter);
-
-// Temporary authenticated placeholder while route modules are ported.
-// Remove once all production route groups have been implemented.
-app.get("/api/v1/__migration_status", requireAuth, (_req, res) =>
-  res.json(success("Express backend migration in progress", { complete: false })));
+app.use("/api/v1", masterRouter);
 
 app.use((req, res) => res.status(404).json(error("Endpoint tidak ditemukan.", "NOT_FOUND")));
 
